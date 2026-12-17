@@ -702,6 +702,7 @@ tresult PLUGIN_API Controller::getMidiControllerAssignment(int32 busIndex, int16
         case ControllerNumbers::kCtrlVolume: id = kLevel; return kResultTrue;
         case ControllerNumbers::kCtrlEffect1: id = kDelay; return kResultTrue;    // CC12
         case ControllerNumbers::kCtrlEffect2: id = kHeadSize; return kResultTrue; // CC13
+        case ControllerNumbers::kCtrlFilterResonance: id = kVowel; return kResultTrue; // CC74 (Slide)
         default: return kResultFalse;
     }
 }
