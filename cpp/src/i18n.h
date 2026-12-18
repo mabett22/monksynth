@@ -40,6 +40,8 @@ enum class StringId : int {
     MenuPitchBendPitch,
     MenuPitchBendBoth,
     MenuPitchBendBothInverted,
+    MenuExpressiveControls,
+    MenuSlideToVowel,
     FileSelectThemeJson,
     FileSelectDll,
     FileExtJson,

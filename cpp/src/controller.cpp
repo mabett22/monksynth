@@ -26,6 +26,7 @@
 #include <cmath>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -652,6 +653,24 @@ COptionMenu *Controller::createContextMenu(const CPoint & /*pos*/, VST3Editor *e
     menu->addEntry(pbMenu, UTF8String(pbLabel));
     pbMenu->forget();
 
+    // Check the saved preference even when the current wheel mode suspends it.
+    auto *expressionMenu = new COptionMenu();
+    expressionMenu->setStyle(COptionMenu::kMultipleCheckStyle);
+    CCommandMenuItem::Desc slideDesc(i18n::str(i18n::StringId::MenuSlideToVowel));
+    if (getParamNormalized(kSlideExpressionEnabled) >= 0.5)
+        slideDesc.flags |= CMenuItem::kChecked;
+    auto *slideItem = new CCommandMenuItem(std::move(slideDesc));
+    slideItem->setActions([this](CCommandMenuItem *) {
+        const ParamValue value = getParamNormalized(kSlideExpressionEnabled) >= 0.5 ? 0.0 : 1.0;
+        beginEdit(kSlideExpressionEnabled);
+        performEdit(kSlideExpressionEnabled, value);
+        endEdit(kSlideExpressionEnabled);
+        setParamNormalized(kSlideExpressionEnabled, value);
+    });
+    expressionMenu->addEntry(slideItem);
+    menu->addEntry(expressionMenu, i18n::str(i18n::StringId::MenuExpressiveControls));
+    expressionMenu->forget();
+
     // No "Reset to Default" — there's no built-in theme. Users switch
     // between imported themes or re-import from the DLL.
 
@@ -662,6 +681,20 @@ bool Controller::isPrivateParameter(ParamID paramID) {
     return paramID == kNoteActive;
 }
 
+// Effective targets for Pitch Bend and CC74. Both modes share the raw
+// wheel hub; the processor handles the direction of the vowel change.
+static std::pair<ParamID, ParamID> midiRouting(Controller &controller) {
+    const auto mode = pitchBendModeFromNormalized(
+        static_cast<float>(controller.getParamNormalized(kPitchBendRouting)));
+    if (mode == PitchBendMode::Classic)
+        return {kVowel, kNoParamId};
+    if (mode == PitchBendMode::Pitch) {
+        const bool slide = controller.getParamNormalized(kSlideExpressionEnabled) >= 0.5;
+        return {kPitchBend, slide ? kVowel : kNoParamId};
+    }
+    return {kPitchWheelRaw, kNoParamId};
+}
+
 tresult PLUGIN_API Controller::getMidiControllerAssignment(int32 busIndex, int16 /*channel*/,
                                                            CtrlNumber midiControllerNumber,
                                                            ParamID &id) {
@@ -669,32 +702,14 @@ tresult PLUGIN_API Controller::getMidiControllerAssignment(int32 busIndex, int16
         return kResultFalse;
 
     switch (midiControllerNumber) {
-        case ControllerNumbers::kPitchBend: {
-            // Dynamic routing: kPitchBendRouting decides where the hardware
-            // pitch wheel goes.
-            //   Classic       → kVowel    (Delay Lama compat)
-            //   Pitch         → kPitchBend
-            //   Both / BothInv → kPitchWheelRaw (hidden hub; processor fans
-            //                    out to pitch bend + vowel so the visible
-            //                    kPitchBend slider and DAW automation lane
-            //                    stay independent of wheel-driven vowel)
-            // setParamNormalized(kPitchBendRouting) below notifies the host
-            // via restartComponent(kMidiCCAssignmentChanged) when the mode
-            // changes, so this function is re-queried.
-            auto mode = pitchBendModeFromNormalized(
-                static_cast<float>(getParamNormalized(kPitchBendRouting)));
-            switch (mode) {
-                case PitchBendMode::Classic:
-                    id = kVowel;
-                    break;
-                case PitchBendMode::Pitch:
-                    id = kPitchBend;
-                    break;
-                case PitchBendMode::Both:
-                case PitchBendMode::BothInverted:
-                    id = kPitchWheelRaw;
-                    break;
-            }
+        case ControllerNumbers::kPitchBend:
+            id = midiRouting(*this).first;
+            return kResultTrue;
+        case ControllerNumbers::kCtrlFilterResonance: { // CC74 (Slide)
+            const auto slide = midiRouting(*this).second;
+            if (slide == kNoParamId)
+                return kResultFalse;
+            id = slide;
             return kResultTrue;
         }
         case ControllerNumbers::kCtrlModWheel: id = kVibrato; return kResultTrue;
@@ -702,14 +717,16 @@ tresult PLUGIN_API Controller::getMidiControllerAssignment(int32 busIndex, int16
         case ControllerNumbers::kCtrlVolume: id = kLevel; return kResultTrue;
         case ControllerNumbers::kCtrlEffect1: id = kDelay; return kResultTrue;    // CC12
         case ControllerNumbers::kCtrlEffect2: id = kHeadSize; return kResultTrue; // CC13
-        case ControllerNumbers::kCtrlFilterResonance: id = kVowel; return kResultTrue; // CC74 (Slide)
         default: return kResultFalse;
     }
 }
 
 tresult PLUGIN_API Controller::setComponentState(IBStream *state) {
-    // Mirrors Processor::setState: a stream saved by an older build with
-    // fewer parameters stops early and leaves the rest at their defaults.
+    // Restore both routing parameters before a host can re-query the mapping.
+    // As in Processor::setState, missing IDs 19-21 retain their current
+    // values, but a missing Slide preference always means off.
+    const auto previous = midiRouting(*this);
+    ParamValue slide = 0.0;
     // MemoryStream reports success with zero bytes at EOF, so the byte
     // count is what detects the short read, not the return code.
     for (int i = 0; i < kNumParams; i++) {
@@ -719,8 +736,16 @@ tresult PLUGIN_API Controller::setComponentState(IBStream *state) {
             break;
         if (!std::isfinite(v))
             continue;
-        setParamNormalized(static_cast<ParamID>(i), static_cast<ParamValue>(v));
+        if (i == kSlideExpressionEnabled)
+            slide = v >= 0.5f ? 1.0 : 0.0;
+        else if (i == kPitchBendRouting)
+            EditController::setParamNormalized(kPitchBendRouting, v);
+        else
+            setParamNormalized(static_cast<ParamID>(i), static_cast<ParamValue>(v));
     }
+    EditController::setParamNormalized(kSlideExpressionEnabled, slide);
+    if (componentHandler && previous != midiRouting(*this))
+        componentHandler->restartComponent(kMidiCCAssignmentChanged);
     return kResultOk;
 }
 
@@ -796,6 +821,8 @@ void Controller::tickPitchBendSpring() {
 tresult PLUGIN_API Controller::setParamNormalized(ParamID tag, ParamValue value) {
     if (inSetParam_)
         return EditController::setParamNormalized(tag, value);
+    const bool routing = tag == kPitchBendRouting || tag == kSlideExpressionEnabled;
+    const auto previous = routing ? midiRouting(*this) : std::pair<ParamID, ParamID>{};
     inSetParam_ = true;
     tresult result = EditController::setParamNormalized(tag, value);
     inSetParam_ = false;
@@ -810,12 +837,8 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID tag, ParamValue value)
             // a MIDI note is still held.
             if (monkView_)
                 monkView_->setNoteActive(value > 0.5);
-        } else if (tag == kPitchBendRouting) {
-            // Tell the host to re-query IMidiMapping so the hardware pitch
-            // wheel assignment flips immediately instead of waiting for a
-            // plugin reload.
-            if (componentHandler)
-                componentHandler->restartComponent(kMidiCCAssignmentChanged);
+        } else if (routing && componentHandler && previous != midiRouting(*this)) {
+            componentHandler->restartComponent(kMidiCCAssignmentChanged);
         }
     }
     return result;
@@ -925,6 +948,10 @@ tresult PLUGIN_API Controller::initialize(FUnknown *context) {
     // Output parameter from processor (read-only, for monk animation)
     parameters.addParameter(STR16("Note Active"), STR16(""), 1, 0.0,
                             ParameterInfo::kIsHidden | ParameterInfo::kIsReadOnly, kNoteActive);
+
+    // Append after Note Active to preserve host enumeration indices as well as IDs.
+    parameters.addParameter(STR16("Slide Expression"), STR16(""), 1, 0.0,
+                            ParameterInfo::kIsHidden, kSlideExpressionEnabled);
 
     return kResultOk;
 }

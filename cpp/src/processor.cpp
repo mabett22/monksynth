@@ -1,5 +1,4 @@
 #include "processor.h"
-#include "plugin_cids.h"
 
 #include "pluginterfaces/base/ibstream.h"
 #include "pluginterfaces/vst/ivstevents.h"
@@ -113,16 +112,17 @@ tresult PLUGIN_API Processor::getState(IBStream* state) {
 }
 
 tresult PLUGIN_API Processor::setState(IBStream* state) {
-    // The state format is a raw sequence of kNumParams floats. When the
-    // param count grows across a release, older saves are shorter than the
-    // current expectation — treat a short read as "end of stored state"
-    // and leave the remaining params at their defaults.
+    // A 76-byte preset retains IDs 19-21. Both 76- and 88-byte states
+    // must clear Slide even when loaded over an enabled instance.
+    paramValues_[kSlideExpressionEnabled] = 0.0f;
     for (int i = 0; i < kNumParams; i++) {
         float v;
         int32 bytesRead = 0;
         tresult r = state->read(&v, sizeof(v), &bytesRead);
         if (r != kResultOk || bytesRead < static_cast<int32>(sizeof(v)))
             break;
+        if (i == kSlideExpressionEnabled)
+            v = std::isfinite(v) && v >= 0.5f ? 1.0f : 0.0f;
         paramValues_[i] = v;
     }
     applyParametersToDsp();
@@ -191,6 +191,7 @@ void Processor::applyParameter(ParamID id, float fval, int32 offset, ProcessData
             monk_synth_set_pitch_bend(synth_, (fval - 0.5f) * 24.0f);
             break;
         case kPitchBendRouting:
+        case kSlideExpressionEnabled:
             // Stored in paramValues_ only; the controller handles
             // IMidiMapping re-query. No DSP side-effect from here.
             break;

@@ -85,6 +85,10 @@ constexpr const char *kStringsKo[] = {
     "둘 다 (피치 + 모음)",
     // MenuPitchBendBothInverted
     "둘 다 (피치 + 반전 모음)",
+    // MenuExpressiveControls
+    "표현 컨트롤",
+    // MenuSlideToVowel
+    "슬라이드 → 모음",
     // FileSelectThemeJson
     "테마 폴더에서 theme.json 선택",
     // FileSelectDll

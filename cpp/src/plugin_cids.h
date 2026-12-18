@@ -38,7 +38,8 @@ enum : Steinberg::Vst::ParamID {
                           // in Both / BothInverted modes so kPitchBend and kVowel
                           // stay independent from the slider / DAW automation
                           // perspective. Default 0.5 (center).
-    kNumParams = 22,
+    kSlideExpressionEnabled = 22, // saved preference, effective only in Pitch mode
+    kNumParams = 23,
 
     // Output parameter: processor -> controller (for monk animation)
     kNoteActive = 200, // 1.0 when any note is sounding, 0.0 when silent

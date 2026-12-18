@@ -78,6 +78,10 @@ constexpr const char *kStringsEn[] = {
     "Both (Pitch + Vowel)",
     // MenuPitchBendBothInverted
     "Both (Pitch + Inverted Vowel)",
+    // MenuExpressiveControls
+    "Expressive Controls",
+    // MenuSlideToVowel
+    "Slide → Vowel",
     // FileSelectThemeJson
     "Select theme.json in Theme Folder",
     // FileSelectDll

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "public.sdk/source/vst/vstaudioeffect.h"
+#include "plugin_cids.h"
 #include "synth.h"
 
 namespace MonkSynth {
@@ -55,9 +56,11 @@ class Processor : public Steinberg::Vst::AudioEffect {
     // PitchBend (idx 19): 0.5 = 0 semitones (RangeParameter midpoint).
     // PitchBendRouting (idx 20): 0.0 = Classic (Vowel), preserves Delay Lama.
     // PitchWheelRaw (idx 21): 0.5 = wheel-at-rest; only used in Both modes.
-    float paramValues_[22] = {0.5f, 0.5f, 0.8f, 0.5f, 0.0f, 0.5f, 0.5f, 0.0f,
-                              0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.5f, 1.0f, 0.0f,
-                              0.0f, 0.5f, 0.5f, 0.5f, 0.0f, 0.5f};
+    // SlideExpressionEnabled (idx 22): off until explicitly enabled.
+    float paramValues_[kNumParams] = {
+        0.5f, 0.5f, 0.8f, 0.5f, 0.0f, 0.5f, 0.5f, 0.0f,
+        0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.5f, 1.0f, 0.0f,
+        0.0f, 0.5f, 0.5f, 0.5f, 0.0f, 0.5f, 0.0f};
     bool xyNoteActive_ = false;
     float xyPendingPitch_ = 0.5f;
     int midiNoteCount_ = 0;
