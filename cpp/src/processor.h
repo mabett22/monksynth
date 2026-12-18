@@ -57,10 +57,11 @@ class Processor : public Steinberg::Vst::AudioEffect {
     // PitchBendRouting (idx 20): 0.0 = Classic (Vowel), preserves Delay Lama.
     // PitchWheelRaw (idx 21): 0.5 = wheel-at-rest; only used in Both modes.
     // SlideExpressionEnabled (idx 22): off until explicitly enabled.
+    // StrikeSensitivity (idx 23): 0 = classic, independent of Slide.
     float paramValues_[kNumParams] = {
         0.5f, 0.5f, 0.8f, 0.5f, 0.0f, 0.5f, 0.5f, 0.0f,
         0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.5f, 1.0f, 0.0f,
-        0.0f, 0.5f, 0.5f, 0.5f, 0.0f, 0.5f, 0.0f};
+        0.0f, 0.5f, 0.5f, 0.5f, 0.0f, 0.5f, 0.0f, 0.0f};
     bool xyNoteActive_ = false;
     float xyPendingPitch_ = 0.5f;
     int midiNoteCount_ = 0;

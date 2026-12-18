@@ -59,6 +59,7 @@ void Processor::applyParametersToDsp() {
     monk_synth_set_unison_detune(synth_, paramValues_[kUnisonDetune] * 50.0f);
     monk_synth_set_delay_rate(synth_, paramValues_[kDelayRate]);
     monk_synth_set_level(synth_, paramValues_[kLevel]);
+    monk_synth_set_strike_sensitivity(synth_, paramValues_[kStrikeSensitivity]);
     monk_synth_set_unison_voice_spread(synth_, paramValues_[kUnisonVoiceSpread] * 0.5f);
     monk_synth_set_pitch_bend(synth_, (paramValues_[kPitchBend] - 0.5f) * 24.0f);
     vowelFromXY_ = false;
@@ -115,6 +116,7 @@ tresult PLUGIN_API Processor::setState(IBStream* state) {
     // A 76-byte preset retains IDs 19-21. Both 76- and 88-byte states
     // must clear Slide even when loaded over an enabled instance.
     paramValues_[kSlideExpressionEnabled] = 0.0f;
+    paramValues_[kStrikeSensitivity] = 0.0f; // also for truncated 92-95 byte states
     for (int i = 0; i < kNumParams; i++) {
         float v;
         int32 bytesRead = 0;
@@ -123,6 +125,8 @@ tresult PLUGIN_API Processor::setState(IBStream* state) {
             break;
         if (i == kSlideExpressionEnabled)
             v = std::isfinite(v) && v >= 0.5f ? 1.0f : 0.0f;
+        else if (i == kStrikeSensitivity)
+            v = static_cast<float>(normalizedStrike(v));
         paramValues_[i] = v;
     }
     applyParametersToDsp();
@@ -189,6 +193,9 @@ void Processor::applyParameter(ParamID id, float fval, int32 offset, ProcessData
             // modes the wheel is routed to kPitchWheelRaw instead,
             // so this case never needs to touch vowel.
             monk_synth_set_pitch_bend(synth_, (fval - 0.5f) * 24.0f);
+            break;
+        case kStrikeSensitivity:
+            monk_synth_set_strike_sensitivity(synth_, fval);
             break;
         case kPitchBendRouting:
         case kSlideExpressionEnabled:
@@ -324,7 +331,8 @@ tresult PLUGIN_API Processor::process(ProcessData& data) {
                 p.kind = TimelinePoint::Kind::Param;
                 p.offset = sampleOffset;
                 p.id = id;
-                p.value = static_cast<float>(value);
+                p.value = static_cast<float>(id == kStrikeSensitivity ? normalizedStrike(value)
+                                                                     : value);
                 push(p);
             }
         }

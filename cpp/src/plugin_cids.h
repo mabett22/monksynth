@@ -2,6 +2,7 @@
 
 #include "pluginterfaces/base/funknown.h"
 #include "pluginterfaces/vst/vsttypes.h"
+#include <cmath>
 
 namespace MonkSynth {
 
@@ -39,11 +40,18 @@ enum : Steinberg::Vst::ParamID {
                           // stay independent from the slider / DAW automation
                           // perspective. Default 0.5 (center).
     kSlideExpressionEnabled = 22, // saved preference, effective only in Pitch mode
-    kNumParams = 23,
+    kStrikeSensitivity = 23, // continuous pre-delay expression, 0 = classic
+    kNumParams = 24,
 
     // Output parameter: processor -> controller (for monk animation)
     kNoteActive = 200, // 1.0 when any note is sounding, 0.0 when silent
 };
+
+// Match the DSP fallback at both VST3 entry points. Reject non-finite
+// values before narrowing a host double to the stored float.
+inline double normalizedStrike(double v) {
+    return !std::isfinite(v) || v <= 0.0 ? 0.0 : (v >= 1.0 ? 1.0 : v);
+}
 
 // How the hardware pitch wheel (and the kPitchBend parameter itself) is
 // routed. Ordering is chosen so that the Classic (0.0) and Pitch (1.0)

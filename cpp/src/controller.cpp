@@ -668,6 +668,33 @@ COptionMenu *Controller::createContextMenu(const CPoint & /*pos*/, VST3Editor *e
         setParamNormalized(kSlideExpressionEnabled, value);
     });
     expressionMenu->addEntry(slideItem);
+
+    using Label = i18n::StringId;
+    const Label levels[] = {Label::MenuStrikeOff, Label::MenuStrikeLight, Label::MenuStrikeMedium,
+                            Label::MenuStrikeStrong, Label::MenuStrikeFull};
+    const auto current = getParamNormalized(kStrikeSensitivity);
+    auto *strikeMenu = new COptionMenu();
+    strikeMenu->setStyle(COptionMenu::kMultipleCheckStyle);
+    std::string strikeLabel = i18n::str(Label::MenuStrikeSensitivity);
+    for (int i = 0; i < 5; ++i) {
+        const ParamValue value = i * 0.25;
+        CCommandMenuItem::Desc desc(i18n::str(levels[i]));
+        if (current == value) {
+            desc.flags |= CMenuItem::kChecked;
+            strikeLabel += " - ";
+            strikeLabel += i18n::str(levels[i]);
+        }
+        auto *item = new CCommandMenuItem(std::move(desc));
+        item->setActions([this, value](CCommandMenuItem *) {
+            beginEdit(kStrikeSensitivity);
+            performEdit(kStrikeSensitivity, value);
+            endEdit(kStrikeSensitivity);
+            setParamNormalized(kStrikeSensitivity, value);
+        });
+        strikeMenu->addEntry(item);
+    }
+    expressionMenu->addEntry(strikeMenu, UTF8String(strikeLabel));
+    strikeMenu->forget();
     menu->addEntry(expressionMenu, i18n::str(i18n::StringId::MenuExpressiveControls));
     expressionMenu->forget();
 
@@ -727,6 +754,7 @@ tresult PLUGIN_API Controller::setComponentState(IBStream *state) {
     // values, but a missing Slide preference always means off.
     const auto previous = midiRouting(*this);
     ParamValue slide = 0.0;
+    ParamValue strike = 0.0; // historical, short or invalid field
     // MemoryStream reports success with zero bytes at EOF, so the byte
     // count is what detects the short read, not the return code.
     for (int i = 0; i < kNumParams; i++) {
@@ -738,12 +766,15 @@ tresult PLUGIN_API Controller::setComponentState(IBStream *state) {
             continue;
         if (i == kSlideExpressionEnabled)
             slide = v >= 0.5f ? 1.0 : 0.0;
+        else if (i == kStrikeSensitivity)
+            strike = normalizedStrike(v);
         else if (i == kPitchBendRouting)
             EditController::setParamNormalized(kPitchBendRouting, v);
         else
             setParamNormalized(static_cast<ParamID>(i), static_cast<ParamValue>(v));
     }
     EditController::setParamNormalized(kSlideExpressionEnabled, slide);
+    EditController::setParamNormalized(kStrikeSensitivity, strike);
     if (componentHandler && previous != midiRouting(*this))
         componentHandler->restartComponent(kMidiCCAssignmentChanged);
     return kResultOk;
@@ -819,6 +850,8 @@ void Controller::tickPitchBendSpring() {
 }
 
 tresult PLUGIN_API Controller::setParamNormalized(ParamID tag, ParamValue value) {
+    if (tag == kStrikeSensitivity)
+        value = normalizedStrike(value);
     if (inSetParam_)
         return EditController::setParamNormalized(tag, value);
     const bool routing = tag == kPitchBendRouting || tag == kSlideExpressionEnabled;
@@ -952,6 +985,8 @@ tresult PLUGIN_API Controller::initialize(FUnknown *context) {
     // Append after Note Active to preserve host enumeration indices as well as IDs.
     parameters.addParameter(STR16("Slide Expression"), STR16(""), 1, 0.0,
                             ParameterInfo::kIsHidden, kSlideExpressionEnabled);
+    parameters.addParameter(STR16("Strike Sensitivity"), STR16(""), 0, 0.0,
+                            ParameterInfo::kIsHidden, kStrikeSensitivity);
 
     return kResultOk;
 }

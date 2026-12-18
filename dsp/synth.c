@@ -34,6 +34,18 @@ static void remove_note(MonkSynthEngine *s, uint8_t note) {
 
 /* ---- Lifecycle ---- */
 
+/* A full-scale transition takes 5 ms. A finite slew reaches unity exactly,
+ * including when switching back to Classic during a note. */
+static void set_strike_rate(MonkSynthEngine *s, float sample_rate) {
+    s->strike_step = 1.0f / (0.005f * sample_rate);
+}
+
+static void reset_strike(MonkSynthEngine *s) {
+    s->strike_velocity = 1.0f;
+    s->strike_gain = 1.0f;
+    s->strike_guard = 0;
+}
+
 /* One-pole coefficient for a ~5 ms gain smoothing time constant. Per-sample
  * smoothing keeps the ramp length independent of how the caller chunks its
  * blocks (the VST3 shell renders between MIDI events, so chunks can be
@@ -50,6 +62,8 @@ MonkSynthEngine *monk_synth_new(float sample_rate) {
     if (!s)
         return NULL;
 
+    set_strike_rate(s, sample_rate);
+    reset_strike(s);
     s->unison_count = 1;
     s->unison_detune = 0.0f;
     s->current_voice_gain = 1.0f;
@@ -85,6 +99,7 @@ void monk_synth_set_sample_rate(MonkSynthEngine *s, float sample_rate) {
         return;
     sample_rate = monk_sanitize_sample_rate(sample_rate);
     s->gain_coeff = gain_smoothing_coeff(sample_rate);
+    set_strike_rate(s, sample_rate);
     for (int i = 0; i < MAX_UNISON; i++)
         monk_voice_set_sample_rate(&s->voices[i], sample_rate);
     monk_delay_set_sample_rate(&s->delay, sample_rate);
@@ -97,6 +112,7 @@ void monk_synth_reset(MonkSynthEngine *s) {
         monk_voice_reset(&s->voices[i]);
     monk_delay_reset(&s->delay);
     s->held_count = 0;
+    reset_strike(s);
     s->cc_volume = 0.1f;
     /* Re-arm the gain smoothers too, so a non-finite value can't persist
      * across a reset (the -1 sentinel makes the next process() snap). */
@@ -122,6 +138,15 @@ static void apply_voice_spread(MonkSynthEngine *s) {
 }
 
 /* ---- Note control ---- */
+
+static float strike_target(const MonkSynthEngine *s) {
+    return 1.0f - s->strike_sensitivity * (1.0f - s->strike_velocity);
+}
+
+void monk_synth_set_strike_sensitivity(MonkSynthEngine *s, float value) {
+    if (s)
+        s->strike_sensitivity = isfinite(value) ? clamp01(value) : 0.0f;
+}
 
 /* Compute frequency for a single unison voice with detune spread. */
 static float detuned_hz(float base_hz, float detune_cents, int voice_idx, int voice_count) {
@@ -150,6 +175,9 @@ void monk_synth_note_on(MonkSynthEngine *s, uint8_t note, float velocity) {
     /* Clear XY pad smoothing — MIDI uses the portamento knob only */
     for (int i = 0; i < MAX_UNISON; i++)
         s->voices[i].min_glide = 0.0f;
+    /* At capacity the historical pitch still sounds even if not stacked. */
+    velocity = isfinite(velocity) ? clamp01(velocity) : 1.0f;
+    s->strike_velocity = velocity;
     remove_note(s, note);
     if (s->held_count < MAX_NOTES) {
         s->held[s->held_count].note = note;
@@ -164,9 +192,14 @@ void monk_synth_note_off(MonkSynthEngine *s, uint8_t note) {
         return;
     remove_note(s, note);
     if (s->held_count > 0) {
-        uint8_t top = s->held[s->held_count - 1].note;
-        apply_unison_detune(s, monk_midi_note_to_freq(top));
+        const MonkHeldNote *top = &s->held[s->held_count - 1];
+        s->strike_velocity = top->velocity;
+        apply_unison_detune(s, monk_midi_note_to_freq(top->note));
     } else {
+        /* Default envelope goes idle before its overlap buffer is empty.
+         * Keep velocity and protect a rapid retrigger from a gain jump. */
+        if (s->strike_guard)
+            s->strike_guard = s->voices[0].grain_len;
         for (int i = 0; i < MAX_UNISON; i++)
             monk_voice_note_off(&s->voices[i]);
     }
@@ -179,6 +212,7 @@ void monk_synth_note_off(MonkSynthEngine *s, uint8_t note) {
 void monk_synth_set_pitch_hz(MonkSynthEngine *s, float hz) {
     if (!s)
         return;
+    s->strike_velocity = 1.0f; /* XY has no velocity, use neutral gain. */
     s->last_base_hz = hz;
     if (!monk_voice_is_active(&s->voices[0]))
         apply_unison_detune(s, hz);
@@ -195,8 +229,9 @@ void monk_synth_set_pitch_hz(MonkSynthEngine *s, float hz) {
 void monk_synth_restore_note_stack(MonkSynthEngine *s) {
     if (!s || s->held_count == 0)
         return;
-    uint8_t top = s->held[s->held_count - 1].note;
-    float hz = monk_midi_note_to_freq(top);
+    const MonkHeldNote *top = &s->held[s->held_count - 1];
+    s->strike_velocity = top->velocity;
+    float hz = monk_midi_note_to_freq(top->note);
     s->last_base_hz = hz;
     int n = s->unison_count;
     for (int i = 0; i < n; i++) {
@@ -397,7 +432,7 @@ float monk_synth_get_pitch_normalized(MonkSynthEngine *s) {
 
 /* ---- Audio processing ---- */
 
-/* Process pipeline: sum unison voices → stereo delay → gain staging. */
+/* Sum voices, normalize unison, apply expression, then stereo delay and output gain. */
 /* Render one chunk of at most MAX_BUF samples (the scratch buffer size). */
 static void process_chunk(MonkSynthEngine *s, float *out_l, float *out_r, uint32_t n) {
     memset(s->scratch_mono, 0, n * sizeof(float));
@@ -424,6 +459,31 @@ static void process_chunk(MonkSynthEngine *s, float *out_l, float *out_r, uint32
         s->current_voice_gain += k * (s->target_voice_gain - s->current_voice_gain);
         s->scratch_mono[i] *= s->current_voice_gain;
     }
+
+    /* One expression stage for the entire vocal bus. Bypass at unity so
+     * Classic does no extra audio arithmetic. Never scale existing taps. */
+    const float target = strike_target(s);
+    /* Decide at render time, after all events at this offset. From silence
+     * the winning note gets its actual intensity from the first sample. */
+    if (!s->strike_guard)
+        s->strike_gain = target;
+    if (target != 1.0f || s->strike_gain != 1.0f) {
+        for (uint32_t i = 0; i < n; i++) {
+            float delta = target - s->strike_gain;
+            if (delta > s->strike_step)
+                s->strike_gain += s->strike_step;
+            else if (delta < -s->strike_step)
+                s->strike_gain -= s->strike_step;
+            else
+                s->strike_gain = target;
+            s->scratch_mono[i] *= s->strike_gain;
+        }
+    }
+    /* Count down residual grains. While voices (including ADSR releases)
+     * still sound, keep at least one sample guarded for the next render. */
+    s->strike_guard = s->strike_guard > n ? s->strike_guard - n : 0;
+    if (!s->strike_guard && monk_synth_is_active(s))
+        s->strike_guard = 1;
 
     monk_delay_process(&s->delay, s->scratch_mono, s->scratch_l, s->scratch_r, n);
 

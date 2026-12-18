@@ -89,6 +89,18 @@ constexpr const char *kStringsKo[] = {
     "표현 컨트롤",
     // MenuSlideToVowel
     "슬라이드 → 모음",
+    // MenuStrikeSensitivity
+    "스트라이크 감도",
+    // MenuStrikeOff
+    "끄기 (클래식)",
+    // MenuStrikeLight
+    "약하게",
+    // MenuStrikeMedium
+    "보통",
+    // MenuStrikeStrong
+    "강하게",
+    // MenuStrikeFull
+    "최대",
     // FileSelectThemeJson
     "테마 폴더에서 theme.json 선택",
     // FileSelectDll

@@ -47,6 +47,7 @@ void monk_synth_set_delay_mix(MonkSynthEngine *s, float value);
 void monk_synth_set_delay_rate(MonkSynthEngine *s, float value);
 void monk_synth_set_volume(MonkSynthEngine *s, float value);
 void monk_synth_set_level(MonkSynthEngine *s, float value);
+void monk_synth_set_strike_sensitivity(MonkSynthEngine *s, float value);
 
 /* MIDI routing */
 void monk_synth_midi_cc(MonkSynthEngine *s, uint8_t cc, float value);

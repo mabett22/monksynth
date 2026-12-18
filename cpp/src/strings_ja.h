@@ -89,6 +89,18 @@ constexpr const char *kStringsJa[] = {
     "表現コントロール",
     // MenuSlideToVowel
     "スライド → 母音",
+    // MenuStrikeSensitivity
+    "ストライク感度",
+    // MenuStrikeOff
+    "オフ（クラシック）",
+    // MenuStrikeLight
+    "弱",
+    // MenuStrikeMedium
+    "中",
+    // MenuStrikeStrong
+    "強",
+    // MenuStrikeFull
+    "最大",
     // FileSelectThemeJson
     "テーマフォルダ内の theme.json を選択",
     // FileSelectDll

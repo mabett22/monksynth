@@ -82,6 +82,18 @@ constexpr const char *kStringsEn[] = {
     "Expressive Controls",
     // MenuSlideToVowel
     "Slide → Vowel",
+    // MenuStrikeSensitivity
+    "Strike Sensitivity",
+    // MenuStrikeOff
+    "Off (Classic)",
+    // MenuStrikeLight
+    "Light",
+    // MenuStrikeMedium
+    "Medium",
+    // MenuStrikeStrong
+    "Strong",
+    // MenuStrikeFull
+    "Full",
     // FileSelectThemeJson
     "Select theme.json in Theme Folder",
     // FileSelectDll

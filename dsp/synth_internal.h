@@ -35,6 +35,11 @@ struct MonkSynthEngine {
 
     MonkHeldNote held[MONK_MAX_NOTES];
     uint32_t held_count;
+    float strike_sensitivity; /* persistent setting, 0 = classic */
+    float strike_velocity;    /* last pitch source, retained through release */
+    float strike_gain;        /* independent pre-delay gain */
+    float strike_step;        /* maximum change per sample */
+    uint32_t strike_guard;    /* zero when safe to start directly at target */
     float cc_volume;
     float level;              /* output level 0-1 (GUI knob) */
     float current_voice_gain; /* smoothed unison gain */
